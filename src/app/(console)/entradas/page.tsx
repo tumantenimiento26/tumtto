@@ -34,8 +34,9 @@ import {
 import { call, fetchMarks, fetchSites, type MarkRow, type WorkSite } from '@/lib/data/hr';
 import { exportReport } from '@/lib/xlsx';
 import { KiosksTab, SettingsTab, SitesTab } from './_components/admin-tabs';
+import { FacesTab } from './_components/faces-tab';
 
-type Tab = 'checadas' | 'lugares' | 'kioscos' | 'ajustes';
+type Tab = 'checadas' | 'lugares' | 'kioscos' | 'rostros' | 'ajustes';
 
 export default function EntradasPage() {
   const { canEdit } = useAuth();
@@ -51,6 +52,7 @@ export default function EntradasPage() {
       ? [
           { value: 'lugares' as const, label: 'Lugares', count: sites.length },
           { value: 'kioscos' as const, label: 'Checadores' },
+          { value: 'rostros' as const, label: 'Rostros' },
           { value: 'ajustes' as const, label: 'Ajustes' },
         ]
       : []),
@@ -73,6 +75,7 @@ export default function EntradasPage() {
       {tab === 'checadas' && <MarksTab sites={sites} editor={editor} />}
       {tab === 'lugares' && editor && <SitesTab sites={sites} onSaved={reloadSites} />}
       {tab === 'kioscos' && editor && <KiosksTab sites={sites} />}
+      {tab === 'rostros' && editor && <FacesTab sites={sites} />}
       {tab === 'ajustes' && editor && <SettingsTab />}
     </div>
   );

@@ -327,34 +327,41 @@ function KioskSheet({ account, sites, onClose, onSaved }: { account: KioskAccoun
 // ── Ajustes ──────────────────────────────────────────────────────────────────
 export function SettingsTab() {
   const [s, setS] = useState<HrSettings | null>(null);
-  const [radius, setRadius] = useState('');
+  const [f, setF] = useState({ radius: '', match: '', identify: '', margin: '', terms: '' });
   const [self, setSelf] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    void fetchSettings().then(x => {
-      setS(x);
-      setRadius(x ? String(x.checador_radius_m) : '');
-      setSelf(x?.self_check_enabled ?? false);
+  const fill = (x: HrSettings | null) => {
+    setS(x);
+    if (!x) return;
+    setF({
+      radius: String(x.checador_radius_m),
+      match: String(x.face_match_threshold),
+      identify: String(x.face_identify_threshold),
+      margin: String(x.face_identify_margin),
+      terms: x.consent_terms_version,
     });
-  }, []);
+    setSelf(x.self_check_enabled);
+  };
+  useEffect(() => void fetchSettings().then(fill), []);
   if (!s) return null;
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF(x => ({ ...x, [k]: e.target.value }));
   async function save() {
     setBusy(true);
     const r = await call('hr_settings_save', {
-      p_checador_radius_m: Number(radius),
-      p_face_match_threshold: s!.face_match_threshold,
-      p_face_identify_threshold: s!.face_identify_threshold,
-      p_face_identify_margin: s!.face_identify_margin,
-      p_consent_terms_version: s!.consent_terms_version,
+      p_checador_radius_m: Number(f.radius),
+      p_face_match_threshold: Number(f.match),
+      p_face_identify_threshold: Number(f.identify),
+      p_face_identify_margin: Number(f.margin),
+      p_consent_terms_version: f.terms.trim(),
       p_self_check_enabled: self,
-      // Se manda el valor actual: este formulario no cambia la caducidad de vacaciones.
+      // Se manda el valor actual: este formulario no cambia la caducidad de vacaciones (Recursos humanos › Políticas).
       p_vacation_expiry_months: s!.vacation_expiry_months as number,
     });
     setBusy(false);
     if (r.ok) {
-      setS(r.data);
+      fill(r.data);
       toast.success('Ajustes guardados');
-    } else toast.error(r.message);
+    } else toast.error('No se guardó', r.message);
   }
   return (
     <Card padded className="grid max-w-xl gap-5">
@@ -363,8 +370,8 @@ export function SettingsTab() {
         type="number"
         min={10}
         max={5000}
-        value={radius}
-        onChange={e => setRadius(e.target.value)}
+        value={f.radius}
+        onChange={set('radius')}
         hint="Para los lugares con pin que no tienen radio propio."
       />
       <div>
@@ -374,6 +381,25 @@ export function SettingsTab() {
           la app, solo dentro del radio de un lugar con pin.
         </p>
       </div>
+      <fieldset className="grid gap-4">
+        <legend className="mb-1 text-[13px] font-semibold text-navy">Rostro</legend>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Input label="Parecido para checar" type="number" step="0.01" min={0.3} max={0.95} value={f.match} onChange={set('match')} hint="0.3 a 0.95" />
+          <Input label="Parecido para reconocer" type="number" step="0.01" min={0.3} max={0.95} value={f.identify} onChange={set('identify')} hint="0.3 a 0.95" />
+          <Input label="Margen entre dos" type="number" step="0.01" min={0} max={0.3} value={f.margin} onChange={set('margin')} hint="0 a 0.3" />
+        </div>
+        <p className="text-[12.5px] text-muted">
+          «Para checar» compara el rostro con el de su número; «para reconocer» busca a quién se parece sin número. Si dos personas
+          quedan dentro del margen, el checador pide elegir. Súbelos si se confunden; bájalos si no reconoce a nadie.
+        </p>
+        <Input
+          label="Versión de los términos del rostro"
+          value={f.terms}
+          maxLength={40}
+          onChange={set('terms')}
+          hint="Cámbiala cuando cambie el texto que se firma: cada firma guarda la versión que aceptó."
+        />
+      </fieldset>
       <div className="flex justify-end">
         <Button onClick={() => void save()} loading={busy}>
           Guardar

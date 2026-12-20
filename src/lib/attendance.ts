@@ -12,6 +12,34 @@ export const MARK_LABEL: Record<MarkType, string> = {
   exit: 'Salida',
 };
 
+/** Lo que se puede checar tras la última checada del día (espejo de `app.mark_allowed_after`). */
+export function allowedAfter(last: string | null | undefined): MarkType[] {
+  switch (last) {
+    case 'entry':
+      return ['lunch_out', 'exit'];
+    case 'lunch_out':
+      return ['lunch_return', 'exit'];
+    case 'lunch_return':
+      return ['exit'];
+    case 'exit':
+      return [];
+    default:
+      return ['entry'];
+  }
+}
+
+/** El botón resaltado (espejo de `suggested` en `attendance_lookup`). */
+export const suggestedAfter = (last: string | null | undefined): MarkType =>
+  last === 'entry' || last === 'lunch_out' || last === 'lunch_return' ? 'exit' : 'entry';
+
+/** «HH:MM» y «AAAA-MM-DD» en la zona de México de un instante (la checada sin conexión usa la hora del equipo). */
+const hhmmMx = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hour12: false });
+export const timeOfMark = (iso: string | number | Date): string => hhmmMx.format(new Date(iso)).replace(/^24:/, '00:');
+export const dayOfMark = (iso: string | number | Date): string => todayMx(new Date(iso));
+
+/** Número de empleado como lo teclea la persona: mayúsculas, dígitos y guion, sin ceros a la izquierda (espejo de `app.employee_number_normalize`). */
+export const normalizeNumber = (text: string): string => text.replace(/[^0-9A-Za-z-]/g, '').toUpperCase().replace(/^0+/, '');
+
 export const isMarkType = (v: unknown): v is MarkType =>
   typeof v === 'string' && (MARK_TYPES as readonly string[]).includes(v);
 

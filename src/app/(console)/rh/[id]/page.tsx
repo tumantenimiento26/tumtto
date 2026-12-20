@@ -32,6 +32,7 @@ import {
   type LinkCandidate,
   type WorkSite,
 } from '@/lib/data/hr';
+import { AdjustmentsCard, DocumentsCard } from '../_components/record-extras';
 import { RequestsTable } from '../_components/requests';
 
 const DAYS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
@@ -108,8 +109,10 @@ export default function FichaPage() {
               </p>
             )}
           </Card>
+          <AdjustmentsCard file={file} editor={editor} onChanged={load} />
         </div>
       </div>
+      <DocumentsCard file={file} editor={editor} onChanged={load} />
       <section>
         <h2 className="mb-3 font-display text-[16px] font-bold text-navy">Solicitudes</h2>
         <RequestsTable employeeId={e.id} reloadKey={reloadKey} />

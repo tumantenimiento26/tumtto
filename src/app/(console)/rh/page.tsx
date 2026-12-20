@@ -22,9 +22,10 @@ import { useAuth } from '@/lib/auth';
 import { call, type BalanceRow, type MovementRow } from '@/lib/data/hr';
 import { exportReport } from '@/lib/xlsx';
 import { ImportSheet } from './_components/import-sheet';
+import { Policies } from './_components/policies';
 import { RequestsTable } from './_components/requests';
 
-type Tab = 'personas' | 'solicitudes' | 'movimientos';
+type Tab = 'personas' | 'solicitudes' | 'movimientos' | 'politicas';
 const MOVE_LABEL: Record<string, string> = { hire: 'Ingreso', termination: 'Baja', rehire: 'Reingreso' };
 
 export default function RhPage() {
@@ -171,6 +172,7 @@ export default function RhPage() {
           { value: 'personas', label: 'Personas', count: rows?.length },
           { value: 'solicitudes', label: 'Solicitudes' },
           { value: 'movimientos', label: 'Movimientos' },
+          { value: 'politicas', label: 'Políticas' },
         ]}
       />
       {tab === 'personas' && (
@@ -194,6 +196,7 @@ export default function RhPage() {
       )}
       {tab === 'solicitudes' && <RequestsTable people={rows ?? []} />}
       {tab === 'movimientos' && <Movements />}
+      {tab === 'politicas' && <Policies />}
       <ImportSheet open={importing} onClose={() => setImporting(false)} onDone={load} />
       {creating && (
         <NewPersonSheet

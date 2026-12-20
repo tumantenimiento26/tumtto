@@ -160,6 +160,13 @@ export default function LoginPage() {
         'No pudimos cargar tu cuenta. Verifica tu conexión e inténtalo de nuevo.',
       );
 
+    // Cuenta de kiosco: solo el checador (el backend le cierra todo lo demás).
+    if (profile?.role === 'checador') {
+      setLoading(false);
+      router.replace('/checador');
+      return;
+    }
+
     if (profile?.role !== 'admin') {
       setAppUser({
         name: firstName(profile?.full_name, email),

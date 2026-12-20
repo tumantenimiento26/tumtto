@@ -39,6 +39,8 @@ import {
   Info,
   Package,
   ShieldCheck,
+  Clock,
+  ContactRound,
   type LucideIcon,
   Menu as MenuIcon,
 } from 'lucide-react';
@@ -202,6 +204,13 @@ function useNavGroups(): NavGroup[] {
       ],
     },
     {
+      label: 'Personal',
+      items: [
+        { href: '/entradas', icon: Clock, label: 'Entradas y salidas' },
+        { href: '/rh', icon: ContactRound, label: 'Recursos humanos' },
+      ],
+    },
+    {
       label: 'Analítica',
       items: [{ href: '/reportes', icon: BarChart3, label: 'Reportes' }],
     },
@@ -242,6 +251,8 @@ const CRUMB: Record<string, [string, string]> = {
   '/catalogo': ['Sistema', 'Catálogo'],
   '/config': ['Sistema', 'Configuración'],
   '/equipo': ['Sistema', 'Equipo y roles'],
+  '/entradas': ['Personal', 'Entradas y salidas'],
+  '/rh': ['Personal', 'Recursos humanos'],
   '/estados': ['Sistema', 'Estados y errores'],
 };
 const DETAIL_TITLE: Record<string, string> = {

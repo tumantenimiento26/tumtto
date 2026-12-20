@@ -92,6 +92,18 @@ describe('rutas', () => {
     expect(canAccessPath(viewOnly, '/equipo')).toBe(false);
     expect(canAccessPath(fullAccess(), '/equipo')).toBe(true);
   });
+  test('entradas y salidas / RRHH: ver basta para abrir; el respaldo estático los cierra', () => {
+    const rh = parseMyPermissions({
+      admin_role: 'recursos_humanos',
+      permissions: { rh: { view: true, edit: false }, asistencia: { view: false, edit: false } },
+    });
+    expect(canAccessPath(rh, '/rh')).toBe(true);
+    expect(canAccessPath(rh, '/rh/abc')).toBe(true);
+    expect(canAccessPath(rh, '/entradas')).toBe(false);
+    expect(canAccessPath(soporte, '/rh')).toBe(false);
+    expect(canAccessPath(legacyPermissions('onboarding'), '/entradas')).toBe(false);
+    expect(canAccessPath(legacyPermissions('super_admin'), '/rh')).toBe(true);
+  });
   test('revisión de pagos admite soporte/finanzas por compatibilidad', () => {
     expect(canAccessPath(soporte, '/revision-pagos')).toBe(true);
     const none = parseMyPermissions({

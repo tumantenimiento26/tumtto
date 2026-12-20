@@ -32,6 +32,8 @@ export const SECTION_SLUGS = [
   'reportes',
   'configuracion',
   'equipo',
+  'asistencia',
+  'rh',
 ] as const;
 
 /** Permiso antiguo → sección (se evalúa como «editar»). Contrato del backend. */
@@ -115,6 +117,9 @@ export function legacyPermissions(adminRole: AdminRole): MyPermissions {
   ][])
     permissions[section].edit = staticCan(adminRole, perm);
   permissions.equipo = { view: false, edit: false };
+  // Checador y RRHH nacieron con la matriz: sin ella, cerrados.
+  permissions.asistencia = { view: false, edit: false };
+  permissions.rh = { view: false, edit: false };
   return { admin_role: adminRole, is_super_admin: false, permissions };
 }
 
@@ -150,6 +155,8 @@ const ROUTES: RouteRule[] = [
   // y el backend los guarda con finanzas editar.
   { prefix: '/config', section: 'configuracion', action: 'view', alsoEdit: ['finanzas'] },
   { prefix: '/equipo', section: 'equipo', action: 'edit' },
+  { prefix: '/entradas', section: 'asistencia', action: 'view' },
+  { prefix: '/rh', section: 'rh', action: 'view' },
 ];
 
 const ruleFor = (pathname: string) =>

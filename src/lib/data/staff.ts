@@ -68,7 +68,7 @@ const rpcMessage = (e: unknown, fallback: string) =>
     : fallback;
 
 /** Cuerpo `{ error }` de un fallo HTTP de la Edge Function, traducido. */
-async function edgeMessage(e: unknown, fallback: string): Promise<string> {
+export async function edgeMessage(e: unknown, fallback: string): Promise<string> {
   const ctx = (e as { context?: unknown } | null)?.context;
   if (ctx instanceof Response) {
     try {

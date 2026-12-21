@@ -1,5 +1,11 @@
 import type { NextConfig } from 'next';
+import path from 'node:path';
 import pkg from './package.json';
+
+// Rostro del checador (Human): el `exports` del paquete solo trae condiciones y webpack toma su build de Node (pide
+// `@tensorflow/tfjs-node`) al prerenderizar. Solo corre en el navegador: se fija su build ESM con un alias exacto y se
+// carga con `import()` (lib/face.ts).
+const HUMAN_ESM = path.join(process.cwd(), 'node_modules/@vladmandic/human/dist/human.esm.js');
 
 // CSP: la consola habla solo con Supabase (REST/Realtime/Storage), Mapbox y
 // Google Fonts. `unsafe-inline`/`unsafe-eval` en script por el runtime de Next
@@ -34,6 +40,13 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_BUILD_SHA: (process.env.VERCEL_GIT_COMMIT_SHA ?? '').slice(0, 7),
     NEXT_PUBLIC_BUILD_ENV: process.env.VERCEL_ENV ?? process.env.NODE_ENV ?? 'development',
     NEXT_PUBLIC_BUILD_TIME: new Date().toISOString(),
+    // Gancho de las pruebas E2E del checador (la lectura del rostro sale de `window.__faceTest`). Se declara SIEMPRE
+    // para que Next lo sustituya: vacío en producción y el minificador borra la rama.
+    NEXT_PUBLIC_FACE_TEST: process.env.NEXT_PUBLIC_FACE_TEST === '1' ? '1' : '',
+  },
+  webpack(cfg) {
+    cfg.resolve.alias = { ...cfg.resolve.alias, '@vladmandic/human$': HUMAN_ESM };
+    return cfg;
   },
   // TUM-03: «Revisión de efectivo» ahora es la pestaña Efectivo de «Revisión de pagos».
   async redirects() {
@@ -49,7 +62,8 @@ const nextConfig: NextConfig = {
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=(self), payment=()',
+            // El checador (mismo origen) usa la cámara (rostro) y la ubicación (radio del lugar).
+            value: 'camera=(self), microphone=(), geolocation=(self), payment=()',
           },
         ],
       },

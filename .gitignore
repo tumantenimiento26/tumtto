@@ -37,3 +37,6 @@ next-env.d.ts
 
 # supabase cli (proyecto enlazado)
 supabase/.temp/
+
+# modelos del rostro del checador: se copian de node_modules (scripts/copy-face-models.mjs)
+/public/face-models/

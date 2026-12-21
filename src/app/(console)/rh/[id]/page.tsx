@@ -230,6 +230,9 @@ function DataCard({ file, editor, onSaved }: { file: EmployeeFile; editor: boole
 
 function AccountCard({ file, editor, onSaved }: { file: EmployeeFile; editor: boolean; onSaved: () => void }) {
   const e = file.employee;
+  // La liga ficha↔cuenta no la mueve el propio usuario (la base lo rechaza): tu cuenta no se liga ni se desliga aquí.
+  const me = useAuth().session?.user.id ?? null;
+  const mine = !!e.profile_id && e.profile_id === me;
   const [candidates, setCandidates] = useState<LinkCandidate[]>([]);
   const [pick, setPick] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -257,14 +260,18 @@ function AccountCard({ file, editor, onSaved }: { file: EmployeeFile; editor: bo
           </p>
           <p className="text-[12.5px] text-muted">Con su cuenta ve su saldo, pide vacaciones y, si está encendido, checa desde su teléfono.</p>
           {editor && (
-            <Button variant="secondary" size="sm" icon={Link2Off} loading={busy} onClick={() => void link(e.profile_id!, null)}>
+            <Button variant="secondary" size="sm" icon={Link2Off} loading={busy} disabled={mine} onClick={() => void link(e.profile_id!, null)}>
               Desligar
             </Button>
           )}
+          {editor && mine && <p className="text-[12.5px] text-muted">Es tu propia cuenta: solo otra persona de Recursos humanos puede desligarla.</p>}
         </>
       ) : (
         <>
-          <p className="text-[13px] text-muted">Sin cuenta. Solo se ligan cuentas de staff o de técnicos internos (nunca PROs independientes ni clientes).</p>
+          <p className="text-[13px] text-muted">
+            Sin cuenta. Solo se ligan cuentas de staff o de técnicos internos (nunca PROs independientes ni clientes). Tu propia cuenta no
+            aparece: la liga otra persona de Recursos humanos.
+          </p>
           {editor && (
             <div className="flex gap-2">
               <Select
@@ -272,7 +279,7 @@ function AccountCard({ file, editor, onSaved }: { file: EmployeeFile; editor: bo
                 value={pick}
                 onChange={setPick}
                 placeholder="Elige la cuenta"
-                options={candidates.map(c => ({
+                options={candidates.filter(c => c.profile_id !== me).map(c => ({
                   value: c.profile_id,
                   label: c.full_name,
                   hint: [KIND_LABEL[c.kind] ?? c.kind, c.email].filter(Boolean).join(' · '),

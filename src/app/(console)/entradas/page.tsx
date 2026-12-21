@@ -276,6 +276,12 @@ function ManualSheet({ open, onClose, sites, onSaved }: { open: boolean; onClose
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Tu propia ficha: nadie se pone su checada manual (la base lo rechaza); aquí ni se ofrece.
+  const [mine, setMine] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) void call('hr_my_employee').then(r => setMine(r.ok ? r.data : null));
+  }, [open]);
 
   useEffect(() => {
     if (!site) return setPeople([]);
@@ -325,14 +331,18 @@ function ManualSheet({ open, onClose, sites, onSaved }: { open: boolean; onClose
         <Field label="Lugar" required>
           <Select aria-label="Lugar" value={site} onChange={setSite} placeholder="Elige el lugar" options={sites.filter(s => s.is_active).map(s => ({ value: s.id, label: s.name }))} />
         </Field>
-        <Field label="Persona" required hint="Personas asignadas al lugar o que checaron ahí en los últimos 30 días.">
+        <Field
+          label="Persona"
+          required
+          hint={`Personas asignadas al lugar o que checaron ahí en los últimos 30 días.${mine ? ' Tu propia checada no aparece: la registra otra persona.' : ''}`}
+        >
           <Select
             aria-label="Persona"
             value={person}
             onChange={setPerson}
             placeholder={site ? 'Elige a la persona' : 'Primero el lugar'}
             disabled={!site}
-            options={people.map(p => ({ value: p.employee_id, label: p.full_name, hint: `No. ${p.employee_number}` }))}
+            options={people.filter(p => p.employee_id !== mine).map(p => ({ value: p.employee_id, label: p.full_name, hint: `No. ${p.employee_number}` }))}
           />
         </Field>
         <Field label="Movimiento" required>

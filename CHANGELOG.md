@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.2.0] - 2026-12-21
+
+### Added
+- Time clock and HR for in-house staff (internal technicians and console staff); independent PROs and every client flow are unchanged.
+- Kiosk at `/checador` for the checador account: check-in by employee number or name, locked buttons outside the work site's radius, optional face match (1:1 by number, 1:N «Checar con mi rostro») with signed consent, offline queue that uploads on reconnect.
+- «Entradas y salidas» console: check-ins with coordinates, manual check-ins with reason, hours, adjustments, faces, work sites with pin and radius, kiosk accounts and checador settings; branded Excel exports.
+- «Recursos humanos» console: employee records, vacation balances (LFT 2023), requests and approvals, terminations and rehires, policies (seniority table, holidays, request types, catalogs), record documents in the private `hr-files` bucket, balance adjustments, Excel imports with template and per-row errors.
+- Two new console sections in Equipo › Roles: «Entradas y salidas» and «Recursos humanos» (off for every role except super admin).
+
+### Fixed
+- Nobody alters their own attendance: the manual check-in sheet hides your own record, «Desligar» is off on your own account and your account is not offered for linking.
+- The requests list shows the request you just saved (a late «Por aprobar» response no longer empties it).
+
+### Other
+- Supabase types regenerated from the backend.
 ## [1.1.1] - 2026-12-01
 
 ### Fixed

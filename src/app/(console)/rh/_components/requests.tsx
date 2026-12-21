@@ -50,14 +50,21 @@ export function RequestsTable({ employeeId, people, reloadKey }: { employeeId?: 
   const [acting, setActing] = useState<{ row: RequestRow; action: Action } | null>(null);
   const [creating, setCreating] = useState(false);
 
-  const load = useCallback(() => {
+  const [tick, setTick] = useState(0);
+  const load = useCallback(() => setTick(t => t + 1), []);
+  // Una sola lectura por cambio, y una respuesta vieja (p. ej. «Por aprobar» tras pasar a «Todas»)
+  // ya no pisa la lista.
+  useEffect(() => {
+    let live = true;
     setRows(null);
     void call('hr_requests_search', {
       p_statuses: filter === 'pending' ? ['requested'] : undefined,
       p_employee_id: employeeId,
-    }).then(r => setRows(r.ok ? r.data : []));
-  }, [filter, employeeId]);
-  useEffect(load, [load, reloadKey]);
+    }).then(r => live && setRows(r.ok ? r.data : []));
+    return () => {
+      live = false;
+    };
+  }, [filter, employeeId, reloadKey, tick]);
 
   const cols: DataColumn<RequestRow>[] = [
     ...(employeeId

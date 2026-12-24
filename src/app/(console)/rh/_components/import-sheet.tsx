@@ -23,7 +23,7 @@ export function ImportSheet({ open, onClose, onDone }: { open: boolean; onClose:
   useEffect(() => {
     if (!open) return;
     void Promise.all([fetchSites(), fetchCatalog('department')]).then(([s, d]) =>
-      setLists({ sites: (s ?? []).filter(x => x.is_active).map(x => x.name), departments: d.map(x => x.name) }),
+      setLists({ sites: (s ?? []).filter(x => x.is_active).map(x => x.name), departments: (d ?? []).map(x => x.name) }),
     );
   }, [open]);
 

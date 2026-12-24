@@ -23,6 +23,8 @@ import {
   type VacationRule,
 } from '@/lib/data/hr';
 
+import { newYearProblem, ruleProblem, vacationDaysProblem } from '@/lib/hrForms';
+
 /**
  * Políticas de RRHH (porte de Armaqop `TabPoliticas`): días de vacaciones por año de antigüedad (LFT 2023, editable con
  * vigencia), reglas que suman días encima, vencimiento, festivos de RRHH, tipos de ausencia y los catálogos de
@@ -99,8 +101,9 @@ function DaysTable({ editor }: { editor: boolean }) {
 
   const changed = Object.entries(draft).filter(([y, v]) => {
     const row = rows?.find(r => r.seniority_year === Number(y));
-    return /^\d{1,3}$/.test(v) && Number(v) <= 365 && row && Number(v) !== row.days;
+    return row && v !== String(row.days);
   });
+  const badYear = changed.find(([, v]) => vacationDaysProblem(v))?.[0];
 
   async function saveAll(extra?: [number, number]) {
     setBusy(true);
@@ -119,9 +122,7 @@ function DaysTable({ editor }: { editor: boolean }) {
     load();
   }
 
-  const y = Number(newYear);
-  const d = Number(newDays);
-  const newOk = /^\d{1,2}$/.test(newYear) && y >= 1 && y <= 60 && /^\d{1,3}$/.test(newDays) && d <= 365;
+  const newProblem = newYearProblem(newYear, newDays);
 
   return (
     <Card padded as="section" className="grid gap-3">
@@ -141,9 +142,10 @@ function DaysTable({ editor }: { editor: boolean }) {
                 aria-label={`Días del año ${r.seniority_year}`}
                 inputMode="numeric"
                 disabled={!editor}
+                aria-invalid={!!vacationDaysProblem(draft[r.seniority_year] ?? String(r.days)) || undefined}
                 value={draft[r.seniority_year] ?? String(r.days)}
                 onChange={e => setDraft(x => ({ ...x, [r.seniority_year]: e.target.value.replace(/\D/g, '').slice(0, 3) }))}
-                className="w-full rounded-lg border border-line bg-card px-2 py-1 font-mono text-[15px] text-navy disabled:bg-transparent disabled:border-transparent"
+                className="w-full rounded-lg border border-line bg-card px-2 py-1 font-mono text-[15px] text-navy disabled:bg-transparent disabled:border-transparent aria-invalid:border-error"
               />
               {r.previous_days != null && (
                 <span className="text-[11px]">
@@ -156,15 +158,18 @@ function DaysTable({ editor }: { editor: boolean }) {
       )}
       {editor && (
         <div className="flex flex-wrap items-end gap-3 border-t border-line pt-3">
-          <Button icon={Save} loading={busy} disabled={!changed.length} onClick={() => void saveAll()}>
+          <Button icon={Save} loading={busy} disabled={!changed.length || !!badYear} onClick={() => void saveAll()}>
             Guardar cambios{changed.length ? ` (${changed.length})` : ''}
           </Button>
-          <span className="flex-1" />
+          <span className="flex-1 self-center text-[13px] text-error" role="alert">
+            {badYear ? `Año ${badYear}: escribe de 0 a 365 días.` : ''}
+          </span>
           <Input label="Agregar año" inputMode="numeric" value={newYear} onChange={e => setNewYear(e.target.value.replace(/\D/g, '').slice(0, 2))} wrapperClassName="w-28" />
           <Input label="Días" inputMode="numeric" value={newDays} onChange={e => setNewDays(e.target.value.replace(/\D/g, '').slice(0, 3))} wrapperClassName="w-24" />
-          <Button variant="secondary" icon={Plus} disabled={!newOk || busy} onClick={() => void saveAll([y, d])}>
+          <Button variant="secondary" icon={Plus} disabled={!!newProblem || busy || !!badYear} onClick={() => void saveAll([Number(newYear), Number(newDays)])}>
             Agregar año
           </Button>
+          {(newYear || newDays) && newProblem && <p role="status" className="basis-full text-right text-[12.5px] text-muted">{newProblem}</p>}
         </div>
       )}
     </Card>
@@ -203,13 +208,7 @@ function Rules({ editor }: { editor: boolean }) {
   const load = useCallback(() => void fetchRules().then(setRules), []);
   useEffect(load, [load]);
   const n = (s: string) => (/^\d{1,2}$/.test(s) ? Number(s) : NaN);
-  const ok =
-    f.name.trim() !== '' &&
-    n(f.days) >= 1 &&
-    n(f.days) <= 60 &&
-    f.since <= today &&
-    (f.kind !== 'every_n_years' || (n(f.every) >= 2 && n(f.every) <= 50)) &&
-    (f.kind !== 'year_range' || (n(f.from) >= 1 && n(f.to) >= n(f.from) && n(f.to) <= 60));
+  const problem = ruleProblem(f, today);
 
   async function add() {
     setBusy(true);
@@ -282,8 +281,8 @@ function Rules({ editor }: { editor: boolean }) {
           )}
           {f.kind === 'year_range' && (
             <div className="grid grid-cols-2 gap-3">
-              <Input label="Del año" inputMode="numeric" value={f.from} onChange={e => setF(x => ({ ...x, from: e.target.value.replace(/\D/g, '').slice(0, 2) }))} />
-              <Input label="Al año" inputMode="numeric" value={f.to} onChange={e => setF(x => ({ ...x, to: e.target.value.replace(/\D/g, '').slice(0, 2) }))} />
+              <Input label="Del año" required inputMode="numeric" value={f.from} onChange={e => setF(x => ({ ...x, from: e.target.value.replace(/\D/g, '').slice(0, 2) }))} />
+              <Input label="Al año" required inputMode="numeric" value={f.to} onChange={e => setF(x => ({ ...x, to: e.target.value.replace(/\D/g, '').slice(0, 2) }))} />
             </div>
           )}
           <Input
@@ -294,10 +293,11 @@ function Rules({ editor }: { editor: boolean }) {
             onChange={e => setF(x => ({ ...x, since: e.target.value }))}
             hint="Los aniversarios anteriores no la reciben."
           />
-          <div className="flex items-end">
-            <Button icon={Plus} loading={busy} disabled={!ok} onClick={() => void add()}>
+          <div className="flex flex-wrap items-center gap-3 self-end">
+            <Button icon={Plus} loading={busy} disabled={!!problem} onClick={() => void add()}>
               Agregar regla
             </Button>
+            {problem && <p role="status" className="text-[12.5px] text-muted">{problem}</p>}
           </div>
         </div>
       )}

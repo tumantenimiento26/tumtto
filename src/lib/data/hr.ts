@@ -16,30 +16,62 @@ export type Res<T> =
   | { ok: true; data: T }
   | { ok: false; message: string; code: string | null; pgCode?: string | null; status?: number };
 
-const rpcAny = (fn: string, args: unknown) =>
-  (
-    supabase.rpc as unknown as (
-      f: string,
-      a: unknown,
-    ) => PromiseLike<{ data: unknown; error: PostgrestError | null; status: number }>
-  )(fn, args);
+type RpcResult = { data: unknown; error: Pick<PostgrestError, 'message' | 'details' | 'code'> | null; status: number };
+type RpcQuery = PromiseLike<RpcResult> & { range(a: number, b: number): RpcQuery; abortSignal(s: AbortSignal): RpcQuery };
 
-/** RPC con nombre y argumentos tipados; `details` del error trae el código estable (OUTSIDE_SITE…). */
+/** PostgREST corta cada lista en 1,000 filas (`max_rows`) sin avisar. */
+const PAGE = 1000;
+/** Lo que espera el checador a que el servidor conteste; pasado ese tiempo cuenta como «sin señal» (status 0). */
+export const KIOSK_TIMEOUT_MS = 15_000;
+const KIOSK_FNS = new Set([
+  'checador_my_account',
+  'checador_sites_nearby',
+  'attendance_roster',
+  'attendance_lookup',
+  'attendance_identify',
+  'attendance_mark',
+  'attendance_mark_offline',
+  'attendance_mark_manual',
+  'attendance_face_register',
+]);
+const NO_ANSWER = 'No pudimos conectar con el servidor. Revisa la señal e inténtalo de nuevo.';
+
+async function rpcAny(fn: string, args: unknown, from = 0): Promise<RpcResult> {
+  let q = (supabase.rpc as unknown as (f: string, a: unknown) => RpcQuery)(fn, args);
+  if (from) q = q.range(from, from + PAGE - 1);
+  if (!KIOSK_FNS.has(fn)) return q;
+  const signal = AbortSignal.timeout(KIOSK_TIMEOUT_MS);
+  // La carrera cubre también la renovación de la sesión, que va antes del `fetch` y no ve la señal.
+  return Promise.race([
+    q.abortSignal(signal),
+    new Promise<RpcResult>(done =>
+      signal.addEventListener('abort', () => done({ data: null, error: { message: NO_ANSWER, details: '', code: '' }, status: 0 })),
+    ),
+  ]);
+}
+
+/** RPC con nombre y argumentos tipados; `details` del error trae el código estable (OUTSIDE_SITE…). Una lista llega completa. */
 export async function call<K extends keyof Fns, T = Fns[K]['Returns']>(
   fn: K,
   ...args: [Fns[K]['Args']] extends [never] ? [] : [Fns[K]['Args']]
 ): Promise<Res<T>> {
   if (MOCK) return MOCK_RES;
-  const { data, error, status } = await rpcAny(fn as string, args[0] ?? {});
-  if (error)
-    return {
-      ok: false,
-      message: error.message || 'No se pudo completar. Inténtalo de nuevo.',
-      code: error.details || null,
-      pgCode: error.code || null,
-      status,
-    };
-  return { ok: true, data: data as T };
+  let rows: unknown[] | null = null;
+  for (;;) {
+    const { data, error, status } = await rpcAny(fn as string, args[0] ?? {}, rows?.length);
+    if (error)
+      return {
+        ok: false,
+        // Sin código no contestó la base (red caída, tiempo agotado, servidor abajo): el texto del navegador viene en inglés.
+        message: error.code ? error.message || 'No se pudo completar. Inténtalo de nuevo.' : NO_ANSWER,
+        code: error.code ? error.details || null : null,
+        pgCode: error.code || null,
+        status,
+      };
+    if (!Array.isArray(data)) return { ok: true, data: data as T };
+    rows = rows ? [...rows, ...data] : data;
+    if (data.length < PAGE) return { ok: true, data: rows as T };
+  }
 }
 
 /** Sube una checada guardada sin conexión; lanza `{ code, details, message, status }` para que la cola decida. */
@@ -203,10 +235,11 @@ export async function fetchSettings(): Promise<HrSettings | null> {
   const { data } = await supabase.from('hr_settings').select('*').maybeSingle();
   return data ?? null;
 }
-export async function fetchCatalog(kind: string): Promise<CatalogItem[]> {
+/** `null` = no se pudo cargar (no es lo mismo que un catálogo vacío). */
+export async function fetchCatalog(kind: string): Promise<CatalogItem[] | null> {
   if (MOCK) return [];
-  const { data } = await supabase.from('hr_catalog').select('*').eq('kind', kind).eq('is_active', true).order('sort_order');
-  return data ?? [];
+  const { data, error } = await supabase.from('hr_catalog').select('*').eq('kind', kind).eq('is_active', true).order('sort_order');
+  return error ? null : data;
 }
 export async function fetchAbsenceTypes(): Promise<AbsenceType[]> {
   if (MOCK) return [];
@@ -214,23 +247,8 @@ export async function fetchAbsenceTypes(): Promise<AbsenceType[]> {
   return data ?? [];
 }
 
-/** Entradas y salidas en bloques de 1,000 (el RPC no corta; PostgREST sí por página). */
-export async function fetchMarks(site: string | null, from: string, to: string): Promise<Res<MarkRow[]>> {
-  if (MOCK) return MOCK_RES;
-  const out: MarkRow[] = [];
-  for (let a = 0; ; a += 1000) {
-    const { data, error } = await (supabase.rpc as unknown as (
-      f: string,
-      x: unknown,
-    ) => { range: (a: number, b: number) => PromiseLike<{ data: MarkRow[] | null; error: PostgrestError | null }> })(
-      'attendance_marks_list',
-      { p_site: site, p_from: from, p_to: to },
-    ).range(a, a + 999);
-    if (error) return { ok: false, message: error.message, code: error.details || null };
-    out.push(...(data ?? []));
-    if (!data || data.length < 1000) return { ok: true, data: out };
-  }
-}
+export const fetchMarks = (site: string | null, from: string, to: string): Promise<Res<MarkRow[]>> =>
+  call('attendance_marks_list', { p_site: site as string, p_from: from, p_to: to });
 
 /** Alta de cuenta de kiosco (admin-users · create_checador). */
 export async function createKioskAccount(input: {

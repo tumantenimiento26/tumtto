@@ -20,6 +20,7 @@ import {
 } from '@/components/ds';
 import { useAuth } from '@/lib/auth';
 import { call, type BalanceRow, type MovementRow } from '@/lib/data/hr';
+import { todayMx } from '@/lib/attendance';
 import { exportReport } from '@/lib/xlsx';
 import { ImportSheet } from './_components/import-sheet';
 import { Policies } from './_components/policies';
@@ -231,14 +232,16 @@ function Movements() {
 function NewPersonSheet({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
   const [name, setName] = useState('');
   const [number, setNumber] = useState('');
-  const [hire, setHire] = useState('');
+  // Sin fecha de ingreso la persona no puede pedir vacaciones: viene la de hoy y se corrige aquí mismo.
+  const [hire, setHire] = useState(() => todayMx());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   async function save() {
+    if (!hire) return setError('Elige la fecha de ingreso.');
     setBusy(true);
     const r = await call('hr_employee_save', {
       p_id: null as unknown as string,
-      p: { full_name: name, ...(number ? { employee_number: number } : {}), ...(hire ? { hire_date: hire } : {}) },
+      p: { full_name: name, ...(number ? { employee_number: number } : {}), hire_date: hire },
     });
     setBusy(false);
     if (!r.ok) return setError(r.message);
@@ -265,7 +268,7 @@ function NewPersonSheet({ onClose, onDone }: { onClose: () => void; onDone: (id:
       <div className="grid gap-4">
         <Input label="Nombre completo" required value={name} onChange={e => setName(e.target.value)} />
         <Input label="Número de empleado" value={number} onChange={e => setNumber(e.target.value.toUpperCase())} hint="Vacío = el siguiente libre." maxLength={12} />
-        <Input label="Fecha de ingreso" type="date" value={hire} onChange={e => setHire(e.target.value)} />
+        <Input label="Fecha de ingreso" type="date" required max={todayMx()} value={hire} onChange={e => setHire(e.target.value)} />
         <p className="text-[12.5px] text-muted">Después, en la ficha, liga su cuenta (staff o técnico interno), lugar, puesto y días laborables.</p>
         {error && <p role="alert" className="text-[13px] text-error">{error}</p>}
       </div>

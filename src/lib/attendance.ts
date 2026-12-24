@@ -40,6 +40,16 @@ export const dayOfMark = (iso: string | number | Date): string => todayMx(new Da
 /** Número de empleado como lo teclea la persona: mayúsculas, dígitos y guion, sin ceros a la izquierda (espejo de `app.employee_number_normalize`). */
 export const normalizeNumber = (text: string): string => text.replace(/[^0-9A-Za-z-]/g, '').toUpperCase().replace(/^0+/, '');
 
+/**
+ * El `client_uuid` de un envío: repetir LO MISMO lleva el mismo (si la respuesta se perdió, el servidor contesta «ya estaba»
+ * en vez de rechazarlo); otra persona, tipo u hora es otra checada y lleva uno nuevo.
+ */
+export type Attempt = { key: string; id: string };
+export const attemptFor = (prev: Attempt | null, ...what: string[]): Attempt => {
+  const key = what.join('|');
+  return prev?.key === key ? prev : { key, id: crypto.randomUUID() };
+};
+
 export const isMarkType = (v: unknown): v is MarkType =>
   typeof v === 'string' && (MARK_TYPES as readonly string[]).includes(v);
 

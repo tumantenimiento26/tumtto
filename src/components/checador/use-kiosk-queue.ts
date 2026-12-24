@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { uploadOfflineMark } from '@/lib/data/hr';
-import { enqueue, keepDescriptor, queueCounts, syncQueue, type NewMark, type QueueItem } from '@/lib/kioskQueue';
+import { acrossSites, enqueue, keepDescriptor, queueCounts, sortQueue, syncQueue, type NewMark, type QueueItem } from '@/lib/kioskQueue';
 import { idbQueueStore } from '@/lib/kioskQueueIdb';
 import { supabase } from '@/lib/supabase';
 
@@ -23,32 +23,36 @@ export function useOnline(): boolean {
   return online;
 }
 
-/** La cola sin conexión de un lugar: lo guardado en el equipo, subirlo al volver la señal (y cada minuto) y quitar rechazadas. */
-export function useKioskQueue(site: string | null) {
+/**
+ * La cola sin conexión de TODOS los lugares que esta sesión puede usar (no solo el elegido: si no, lo guardado en otro lugar
+ * se queda sin subir y sin verse): lo guardado en el equipo, subirlo al volver la señal (y cada minuto) y quitar rechazadas.
+ */
+export function useKioskQueue(sites: readonly string[]) {
   const [items, setItems] = useState<QueueItem[]>([]);
   const [noStore, setNoStore] = useState<string | null>(null);
+  const key = [...new Set(sites)].sort().join(',');
+  const store = useMemo(() => acrossSites(idbQueueStore, key.split(',')), [key]);
 
   const read = useCallback(async () => {
-    if (!site) return setItems([]);
+    if (!key) return setItems([]);
     try {
-      setItems(await idbQueueStore.list(site));
+      setItems(sortQueue(await store.list(key)));
       setNoStore(null);
     } catch (e) {
       setNoStore(e instanceof Error ? e.message : 'Este navegador no puede guardar checadas en el equipo.');
     }
-  }, [site]);
+  }, [key, store]);
 
   const upload = useCallback(async () => {
-    if (!site) return null;
-    const r = await syncQueue({
-      store: idbQueueStore,
-      site,
+    if (!key) return;
+    await syncQueue({
+      store,
+      site: key,
       upload: uploadOfflineMark,
       onSessionExpired: async () => void (await supabase.auth.refreshSession()),
     }).catch(() => null);
     await read();
-    return r;
-  }, [site, read]);
+  }, [key, store, read]);
 
   const save = useCallback(
     async (c: NewMark, descriptor: number[] | null) => {

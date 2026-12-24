@@ -32,6 +32,7 @@ import {
   type LinkCandidate,
   type WorkSite,
 } from '@/lib/data/hr';
+import { changedFields, rebaseForm, similarNames } from '@/lib/hrForms';
 import { AdjustmentsCard, DocumentsCard } from '../_components/record-extras';
 import { RequestsTable } from '../_components/requests';
 
@@ -134,37 +135,40 @@ export default function FichaPage() {
   );
 }
 
+const formOf = (e: EmployeeFile['employee']) => ({
+  full_name: e.full_name,
+  employee_number: e.employee_number,
+  position: e.position ?? '',
+  work_site_id: e.work_site_id,
+  department_id: e.department_id,
+  hire_date: e.hire_date ?? '',
+  workdays: e.workdays,
+  vacation_unlimited: e.vacation_unlimited,
+});
+
 function DataCard({ file, editor, onSaved }: { file: EmployeeFile; editor: boolean; onSaved: () => void }) {
   const e = file.employee;
   const [sites, setSites] = useState<WorkSite[]>([]);
   const [deps, setDeps] = useState<CatalogItem[]>([]);
-  const [f, setF] = useState({
-    full_name: e.full_name,
-    employee_number: e.employee_number,
-    position: e.position ?? '',
-    work_site_id: e.work_site_id,
-    department_id: e.department_id,
-    hire_date: e.hire_date ?? '',
-    workdays: e.workdays,
-    vacation_unlimited: e.vacation_unlimited,
-  });
+  // `base` = lo último leído de la base; `f` = lo que se ve. Solo viaja la diferencia.
+  const [{ base, f }, setForm] = useState(() => ({ base: formOf(e), f: formOf(e) }));
+  useEffect(() => setForm(s => ({ base: formOf(e), f: rebaseForm(s.base, s.f, formOf(e)) })), [e]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     void fetchSites().then(s => setSites(s ?? []));
-    void fetchCatalog('department').then(setDeps);
+    void fetchCatalog('department').then(d => setDeps(d ?? []));
   }, []);
-  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF(x => ({ ...x, [k]: v }));
+  const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setForm(s => ({ ...s, f: { ...s.f, [k]: v } }));
 
   async function save() {
     setBusy(true);
-    const r = await call('hr_employee_save', {
-      p_id: e.id,
-      p: { ...f, position: f.position || null, hire_date: f.hire_date || null },
-    });
+    // Un texto vacío lo guarda la base como «sin dato» (puesto, fecha de ingreso).
+    const r = await call('hr_employee_save', { p_id: e.id, p: changedFields(base, f) });
     setBusy(false);
     if (!r.ok) return setError(r.message);
     setError(null);
+    setForm(s => ({ ...s, base: f }));
     toast.success('Ficha guardada');
     onSaved();
   }
@@ -249,6 +253,8 @@ function AccountCard({ file, editor, onSaved }: { file: EmployeeFile; editor: bo
     setPick(null);
     onSaved();
   }
+  const options = candidates.filter(c => c.profile_id !== me);
+  const similar = pick ? [] : similarNames(e.full_name, options);
 
   return (
     <Card padded className="grid gap-3">
@@ -279,7 +285,7 @@ function AccountCard({ file, editor, onSaved }: { file: EmployeeFile; editor: bo
                 value={pick}
                 onChange={setPick}
                 placeholder="Elige la cuenta"
-                options={candidates.filter(c => c.profile_id !== me).map(c => ({
+                options={options.map(c => ({
                   value: c.profile_id,
                   label: c.full_name,
                   hint: [KIND_LABEL[c.kind] ?? c.kind, c.email].filter(Boolean).join(' · '),
@@ -288,6 +294,16 @@ function AccountCard({ file, editor, onSaved }: { file: EmployeeFile; editor: bo
               <Button icon={Link2} disabled={!pick} loading={busy} onClick={() => pick && void link(pick, e.id)}>
                 Ligar
               </Button>
+            </div>
+          )}
+          {similar.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted" data-testid="similar-accounts">
+              {similar.length === 1 ? 'Parece ser esta cuenta:' : 'Parece ser una de estas:'}
+              {similar.map(c => (
+                <Button key={c.profile_id} size="sm" variant="ghost" onClick={() => setPick(c.profile_id)}>
+                  {c.full_name}
+                </Button>
+              ))}
             </div>
           )}
         </>
@@ -302,12 +318,14 @@ function StatusAction({ file, onDone }: { file: EmployeeFile; onDone: () => void
   const [date, setDate] = useState(todayMx());
   const [reason, setReason] = useState<string | null>(null);
   const [note, setNote] = useState('');
-  const [reasons, setReasons] = useState<CatalogItem[]>([]);
+  // `null` = no cargaron (se avisa y se reintenta); no es lo mismo que una lista vacía.
+  const [reasons, setReasons] = useState<CatalogItem[] | null>([]);
+  const loadReasons = useCallback(() => void fetchCatalog('termination_reason').then(setReasons), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (open && e.is_active) void fetchCatalog('termination_reason').then(setReasons);
-  }, [open, e.is_active]);
+    if (open && e.is_active) loadReasons();
+  }, [open, e.is_active, loadReasons]);
   async function go() {
     setBusy(true);
     const r = e.is_active
@@ -345,9 +363,14 @@ function StatusAction({ file, onDone }: { file: EmployeeFile; onDone: () => void
         <div className="grid gap-3">
           <Input label="Fecha" type="date" value={date} max={todayMx()} onChange={x => setDate(x.target.value)} />
           {e.is_active && (
-            <Field label="Motivo" required>
-              <Select aria-label="Motivo" value={reason} onChange={setReason} placeholder="Elige el motivo" options={reasons.map(r => ({ value: r.id, label: r.name }))} />
+            <Field label="Motivo" required error={reasons ? null : 'No pudimos cargar los motivos.'}>
+              <Select aria-label="Motivo" value={reason} onChange={setReason} placeholder="Elige el motivo" options={(reasons ?? []).map(r => ({ value: r.id, label: r.name }))} />
             </Field>
+          )}
+          {!reasons && (
+            <Button variant="secondary" size="sm" icon={RotateCcw} onClick={loadReasons}>
+              Reintentar
+            </Button>
           )}
           <Field label="Nota">
             <Textarea aria-label="Nota" value={note} onChange={x => setNote(x.target.value)} rows={2} />

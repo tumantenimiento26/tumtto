@@ -28,7 +28,7 @@ export function DocumentsCard({ file, editor, onChanged }: { file: EmployeeFile;
   const [removing, setRemoving] = useState<HrDocument | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (editor) void fetchCatalog('document_type').then(setTypes);
+    if (editor) void fetchCatalog('document_type').then(t => setTypes(t ?? []));
   }, [editor]);
 
   async function upload(f: File) {

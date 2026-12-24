@@ -1,0 +1,22 @@
+#!/bin/sh
+# A main solo entra una versión nueva: con su etiqueta vX.Y.Z en ese mismo commit y el mismo número en package.json, Android e iOS.
+refs=$(cat)
+par=$(echo "$refs" | awk '$3 ~ /^refs\/heads\/(main|master)$/ {print $2, $4}')
+[ -n "$par" ] || exit 0
+nuevo=${par% *} viejo=${par#* }
+case $viejo in *[!0]*) ;; *) exit 0 ;; esac                # primera vez que existe main
+git diff --quiet "$viejo" "$nuevo" 2>/dev/null && exit 0   # mismo contenido: solo vuelve a desplegar
+
+falla() { echo "No se subió a main: $1 Saca la versión con una rama release/X.Y.Z y su etiqueta." >&2; exit 1; }
+
+v=$(git show "$nuevo:package.json" 2>/dev/null | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' | head -1)
+tag=$(git tag -l "v${v:-*}" --points-at "$nuevo" 2>/dev/null | head -1)
+[ -n "$tag" ] || falla "la versión ${v:-del proyecto} no es nueva o le falta su etiqueta en ese commit."
+
+for f in $(git ls-tree -r --name-only "$nuevo" | grep -E '(^|/)(android/app/build\.gradle(\.kts)?|project\.pbxproj)$'); do
+  for n in $(git show "$nuevo:$f" | sed -nE 's/.*(versionName[ =]+|MARKETING_VERSION = )"?([0-9][^";]*)"?.*/\2/p' | sort -u); do
+    [ "$n" = "$v" ] || falla "$f dice $n y package.json dice $v."
+  done
+done
+
+echo "$refs" | grep -q " refs/tags/$tag " || echo "Recuerda subir también la etiqueta $tag." >&2

@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
     "predev": "node scripts/copy-face-models.mjs",
     "dev": "next dev",
     "prebuild": "node scripts/copy-face-models.mjs",

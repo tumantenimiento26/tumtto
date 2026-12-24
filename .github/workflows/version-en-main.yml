@@ -1,0 +1,27 @@
+# Red del hook pre-push, que no corre en un clon sin sus hooks activados.
+name: Versión en main
+
+on:
+  push:
+    branches: [main, master]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: main lleva versión nueva
+        env:
+          ANTES: ${{ github.event.before }}
+        run: |
+          git fetch -q --depth 1 origin "$ANTES" || exit 0 # primera vez que existe main
+          git diff --quiet "$ANTES" HEAD && exit 0 # mismo contenido: solo vuelve a desplegar
+          version() { git show "$1:package.json" 2>/dev/null | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' | head -1; }
+          v=$(version HEAD)
+          [ -n "$v" ] && [ "$v" != "$(version "$ANTES")" ] && exit 0
+          git ls-remote --tags origin 'v*' | grep -q "^$GITHUB_SHA" && exit 0
+          echo "::error::main cambió y sigue en ${v:-la misma versión}; falta sacar una versión nueva"
+          exit 1

@@ -24,6 +24,7 @@ import {
 } from '@/components/ds';
 import { useAuth } from '@/lib/auth';
 import { call, fetchAbsenceTypes, type AbsenceType, type BalanceRow, type RequestRow } from '@/lib/data/hr';
+import { canApproveOnSave, missingHireDate } from '@/lib/hrForms';
 
 export const STATUS: Record<string, { label: string; tone: Tone }> = {
   requested: { label: 'Por aprobar', tone: 'warning' },
@@ -33,6 +34,7 @@ export const STATUS: Record<string, { label: string; tone: Tone }> = {
   voided: { label: 'Anulada', tone: 'neutral' },
 };
 
+type WorkingDays = { working_days: number; available: number | null; available_after: number | null; vacation_unlimited: boolean };
 type Action = 'approve' | 'reject' | 'cancel' | 'revert' | 'void';
 const ACTION_LABEL: Record<Action, string> = {
   approve: 'Aprobar',
@@ -42,9 +44,17 @@ const ACTION_LABEL: Record<Action, string> = {
   void: 'Anular',
 };
 
+/** La ficha ligada a quien usa la consola (`null` = no tiene): lo propio se pide, no se aprueba. */
+function useMyEmployee(): string | null {
+  const [mine, setMine] = useState<string | null>(null);
+  useEffect(() => void call('hr_my_employee').then(r => setMine(r.ok ? r.data : null)), []);
+  return mine;
+}
+
 /** Lista de solicitudes (todas o de una persona) con sus acciones según el permiso que da el backend. */
 export function RequestsTable({ employeeId, people, reloadKey }: { employeeId?: string; people?: BalanceRow[]; reloadKey?: number }) {
   const { canEdit } = useAuth();
+  const mine = useMyEmployee();
   const [filter, setFilter] = useState<'pending' | 'all'>(employeeId ? 'all' : 'pending');
   const [rows, setRows] = useState<RequestRow[] | null>(null);
   const [acting, setActing] = useState<{ row: RequestRow; action: Action } | null>(null);
@@ -140,7 +150,7 @@ export function RequestsTable({ employeeId, people, reloadKey }: { employeeId?: 
             { value: 'all', label: 'Todas' },
           ]}
         />
-        {(canEdit('rh') || employeeId) && (
+        {(canEdit('rh') || (mine && employeeId === mine)) && (
           <Button icon={Plus} onClick={() => setCreating(true)}>
             Nueva solicitud
           </Button>
@@ -173,6 +183,7 @@ export function RequestsTable({ employeeId, people, reloadKey }: { employeeId?: 
         <NewRequestSheet
           employeeId={employeeId}
           people={people}
+          mine={mine}
           onClose={() => setCreating(false)}
           onDone={() => {
             setCreating(false);
@@ -233,8 +244,20 @@ function ResolveModal({ row, action, onClose, onDone }: { row: RequestRow; actio
   );
 }
 
-function NewRequestSheet({ employeeId, people, onClose, onDone }: { employeeId?: string; people?: BalanceRow[]; onClose: () => void; onDone: () => void }) {
-  const { canEdit } = useAuth();
+function NewRequestSheet({
+  employeeId,
+  people,
+  mine,
+  onClose,
+  onDone,
+}: {
+  employeeId?: string;
+  people?: BalanceRow[];
+  mine: string | null;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { canEdit, adminRole } = useAuth();
   const hr = canEdit('rh');
   const [types, setTypes] = useState<AbsenceType[]>([]);
   const [person, setPerson] = useState<string | null>(employeeId ?? null);
@@ -244,20 +267,26 @@ function NewRequestSheet({ employeeId, people, onClose, onDone }: { employeeId?:
   const [note, setNote] = useState('');
   const [approve, setApprove] = useState(hr);
   const [advance, setAdvance] = useState(false);
-  const [days, setDays] = useState<{ working_days: number; available: number | null; available_after: number | null } | null>(null);
+  const [days, setDays] = useState<WorkingDays | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => void fetchAbsenceTypes().then(setTypes), []);
   useEffect(() => {
     if (!person || !start || !end || end < start) return setDays(null);
-    void call<'hr_working_days', { working_days: number; available: number | null; available_after: number | null }>('hr_working_days', {
+    void call<'hr_working_days', WorkingDays>('hr_working_days', {
       p_employee_id: person,
       p_from: start,
       p_to: end,
       p_absence_type_id: type ?? undefined,
     }).then(r => setDays(r.ok ? r.data : null));
   }, [person, start, end, type]);
+
+  const typeCode = types.find(t => t.id === type)?.code;
+  const isVacation = typeCode === 'vacation';
+  // Una marca que ya no se ofrece (otra persona, otro tipo) tampoco cuenta.
+  const mayApprove = canApproveOnSave({ hr, own: !!person && person === mine, superAdmin: adminRole === 'super_admin', typeCode });
+  const approving = mayApprove && approve;
 
   async function save() {
     if (!person || !type || !start || !end) return setError('Completa persona, tipo y fechas.');
@@ -268,16 +297,15 @@ function NewRequestSheet({ employeeId, people, onClose, onDone }: { employeeId?:
       p_start_date: start,
       p_end_date: end,
       p_note: note || undefined,
-      p_approve: hr && approve,
-      p_advance: hr && advance,
+      p_approve: approving,
+      p_advance: approving && isVacation && advance,
     });
     setBusy(false);
     if (!r.ok) return setError(r.message);
-    toast.success(hr && approve ? 'Registrada y aprobada' : 'Solicitud enviada');
+    toast.success(approving ? 'Registrada y aprobada' : typeCode === 'absence' ? 'Falta registrada' : 'Solicitud enviada');
     onDone();
   }
 
-  const isVacation = types.find(t => t.id === type)?.code === 'vacation';
   return (
     <Sheet
       open
@@ -308,7 +336,7 @@ function NewRequestSheet({ employeeId, people, onClose, onDone }: { employeeId?:
           </Field>
         )}
         <Field label="Tipo" required>
-          <Select aria-label="Tipo" value={type} onChange={setType} placeholder="Elige el tipo" options={types.map(t => ({ value: t.id, label: t.name }))} />
+          <Select aria-label="Tipo" value={type} onChange={setType} placeholder="Elige el tipo" options={types.filter(t => hr || t.code !== 'absence').map(t => ({ value: t.id, label: t.name }))} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
           <Input label="Del" type="date" value={start} onChange={e => setStart(e.target.value)} required />
@@ -320,11 +348,17 @@ function NewRequestSheet({ employeeId, people, onClose, onDone }: { employeeId?:
             {isVacation && days.available != null ? ` · disponibles ${days.available}, quedarían ${days.available_after}` : ''}
           </p>
         )}
+        {missingHireDate(typeCode, days) && (
+          <p role="alert" className="text-[13px] text-warning-ink">
+            No tiene fecha de ingreso: sin ella no se calculan sus vacaciones ni se puede guardar.{' '}
+            {hr ? 'Captúrala primero en su ficha.' : 'Pide a Recursos humanos que la registre.'}
+          </p>
+        )}
         <Field label="Nota">
           <Textarea aria-label="Nota" value={note} onChange={e => setNote(e.target.value)} rows={2} />
         </Field>
-        {hr && <Checkbox checked={approve} onChange={setApprove} label="Aprobar al guardar" />}
-        {hr && isVacation && <Checkbox checked={advance} onChange={setAdvance} label="Permitir adelanto si no le alcanzan los días" />}
+        {mayApprove && <Checkbox checked={approve} onChange={setApprove} label="Aprobar al guardar" />}
+        {approving && isVacation && <Checkbox checked={advance} onChange={setAdvance} label="Permitir adelanto si no le alcanzan los días" />}
         {error && <p role="alert" className="text-[13px] text-error">{error}</p>}
       </div>
     </Sheet>

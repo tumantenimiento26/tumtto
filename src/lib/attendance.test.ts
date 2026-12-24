@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { addDays, distanceText, kioskGate, parseLatLng, todayMx } from './attendance';
+import { addDays, attemptFor, distanceText, kioskGate, parseLatLng, todayMx } from './attendance';
 
 const pinned = { has_pin: true, radius_m: 150 } as const;
 const reading = { lat: 20.6736, lng: -103.3691, accuracy: 10 };
@@ -28,6 +28,16 @@ describe('kioskGate', () => {
   });
   it('lugar sin pin: se checa aunque no haya lectura', () => {
     expect(kioskGate({ has_pin: false, inside: null, distance_m: null, radius_m: null }, null, false)).toMatchObject({ ok: true });
+  });
+});
+
+describe('attemptFor', () => {
+  it('repetir lo mismo lleva el mismo identificador; otro tipo, persona u hora lleva otro', () => {
+    const a = attemptFor(null, 'sitio', 'ana', 'entry', '09:00');
+    expect(attemptFor(a, 'sitio', 'ana', 'entry', '09:00').id).toBe(a.id);
+    for (const other of [['sitio', 'ana', 'exit', '09:00'], ['sitio', 'luis', 'entry', '09:00'], ['sitio', 'ana', 'entry', '09:05']])
+      expect(attemptFor(a, ...other).id).not.toBe(a.id);
+    expect(attemptFor(null, 'sitio', 'ana', 'entry', '09:00').id).not.toBe(a.id);
   });
 });
 

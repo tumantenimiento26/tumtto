@@ -47,6 +47,12 @@ export interface QueueStore {
   remove(clientUuid: string): Promise<void>;
 }
 
+/** La cola de varios lugares como una sola: el orden del día de una persona no distingue lugares. */
+export const acrossSites = (store: QueueStore, sites: readonly string[]): QueueStore => ({
+  ...store,
+  list: async () => (await Promise.all(sites.map(s => store.list(s)))).flat(),
+});
+
 /** Ventana que acepta `attendance_mark_offline`. */
 export const OFFLINE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const OFFLINE_MAX_AHEAD_MS = 5 * 60 * 1000;
@@ -126,6 +132,33 @@ export function classifyError(e: Pick<UploadError, 'code' | 'status' | 'message'
   return s >= 400 ? 'final' : 'transient';
 }
 
+export type MarkOutcome<T> = { kind: 'done'; data: T } | { kind: 'saved' } | { kind: 'rejected'; message: string };
+
+/**
+ * Una checada es UNA: el intento en línea y lo que se guarda en el equipo si el servidor no contesta llevan el mismo
+ * `client_uuid` y la hora del toque. Si el servidor sí la registró y solo se perdió la respuesta, al subirla contesta
+ * «ya estaba» en vez de rechazarla.
+ */
+export async function markOnce<T>(d: {
+  mark: NewMark;
+  online: boolean;
+  send: (m: NewMark) => Promise<{ ok: true; data: T } | { ok: false; message: string; pgCode?: string | null; status?: number }>;
+  save: (m: NewMark) => Promise<unknown>;
+}): Promise<MarkOutcome<T>> {
+  if (d.online) {
+    const r = await d.send(d.mark);
+    if (r.ok) return { kind: 'done', data: r.data };
+    if (classifyError({ code: r.pgCode ?? null, status: r.status ?? null, message: r.message }) === 'final')
+      return { kind: 'rejected', message: r.message };
+  }
+  try {
+    await d.save(d.mark);
+    return { kind: 'saved' };
+  } catch {
+    return { kind: 'rejected', message: 'No hay señal y la checada no se pudo guardar en este equipo. Inténtalo de nuevo o pide una checada manual.' };
+  }
+}
+
 export interface SyncDeps {
   store: QueueStore;
   site: string;
@@ -145,7 +178,7 @@ export interface SyncResult {
 
 const syncing = new Set<string>();
 
-/** Sube lo pendiente de un lugar en orden; un error transitorio corta y deja el resto para el siguiente intento. */
+/** Sube lo pendiente en orden (`site` solo evita dos subidas a la vez); un error transitorio corta y deja el resto para el siguiente intento. */
 export async function syncQueue(d: SyncDeps): Promise<SyncResult> {
   const res: SyncResult = { uploaded: [], rejected: [], pending: 0, stopped: null, busy: false };
   if (syncing.has(d.site)) return { ...res, busy: true };

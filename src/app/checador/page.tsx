@@ -22,7 +22,7 @@ import {
   type Reading,
 } from '@/lib/attendance';
 import { loadFace } from '@/lib/face';
-import { classifyError, personOffline } from '@/lib/kioskQueue';
+import { classifyError, markOnce, personOffline } from '@/lib/kioskQueue';
 
 type Done = { tone: 'ok' | 'saved' | 'error'; title: string; detail: string };
 type Step = 'number' | 'face-mark' | 'identify';
@@ -58,7 +58,7 @@ export default function ChecadorPage() {
   const [done, setDone] = useState<Done | null>(null);
   const [now, setNow] = useState(() => new Date());
   const inputRef = useRef<HTMLInputElement>(null);
-  const queue = useKioskQueue(siteId);
+  const queue = useKioskQueue([...(siteId ? [siteId] : []), ...sites.map(s => s.work_site_id)]);
 
   useEffect(() => {
     if (!loading && !session) router.replace('/login');
@@ -177,16 +177,16 @@ export default function ChecadorPage() {
     }
   }
 
-  async function saveOffline(p: Lookup, type: MarkType, descriptor: number[] | null) {
-    if (queue.noStore) {
-      setDone({ tone: 'error', title: 'No se registró', detail: `Sin señal y ${queue.noStore.charAt(0).toLowerCase()}${queue.noStore.slice(1)}` });
-      return;
-    }
+  async function mark(type: MarkType, descriptor: number[] | null) {
+    if (!siteId || !person) return;
+    const p = person;
     const at = new Date().toISOString();
-    await queue.save(
-      {
+    setBusy(type);
+    setStep('number');
+    const r = await markOnce<MarkResult>({
+      mark: {
         client_uuid: crypto.randomUUID(),
-        site: siteId!,
+        site: siteId,
         number: p.employee_number,
         full_name: p.full_name,
         type,
@@ -195,53 +195,41 @@ export default function ChecadorPage() {
         lng: reading?.lng,
         accuracy: reading?.accuracy,
       },
-      descriptor,
-    );
+      online: navigator.onLine,
+      send: m =>
+        call<'attendance_mark', MarkResult>('attendance_mark', {
+          p_site: m.site,
+          p_number: m.number,
+          p_type: m.type,
+          p_descriptor: descriptor ?? undefined,
+          p_client_uuid: m.client_uuid,
+          p_lat: m.lat ?? undefined,
+          p_lng: m.lng ?? undefined,
+          p_accuracy: m.accuracy ?? undefined,
+        }),
+      save: m => queue.save(m, descriptor),
+    });
+    setBusy(null);
+    if (r.kind === 'rejected') return setDone({ tone: 'error', title: 'No se registró', detail: r.message });
+    if (r.kind === 'saved') {
+      setDone({
+        tone: 'saved',
+        title: `${MARK_LABEL[type]} guardada en este equipo`,
+        detail: `${p.full_name} · ${timeOfMark(at)} · sin señal: se sube sola al volver la conexión.`,
+      });
+      return reset();
+    }
+    const d = r.data;
     setDone({
-      tone: 'saved',
-      title: `${MARK_LABEL[type]} guardada en este equipo`,
-      detail: `${p.full_name} · ${timeOfMark(at)} · sin señal: se sube sola al volver la conexión.`,
+      tone: 'ok',
+      title: `${MARK_LABEL[type]} registrada`,
+      detail: [d.full_name, d.time, d.work_site, d.method === 'face' ? 'con rostro' : 'con número', d.repeated ? 'ya estaba registrada' : null]
+        .filter(Boolean)
+        .join(' · '),
     });
     reset();
-  }
-
-  async function mark(type: MarkType, descriptor: number[] | null) {
-    if (!siteId || !person) return;
-    const p = person;
-    setBusy(type);
-    setStep('number');
-    if (!navigator.onLine) {
-      await saveOffline(p, type, descriptor);
-      setBusy(null);
-      return;
-    }
-    const r = await call<'attendance_mark', MarkResult>('attendance_mark', {
-      p_site: siteId,
-      p_number: p.employee_number,
-      p_type: type,
-      p_descriptor: descriptor ?? undefined,
-      p_client_uuid: crypto.randomUUID(),
-      p_lat: reading?.lat,
-      p_lng: reading?.lng,
-      p_accuracy: reading?.accuracy ?? undefined,
-    });
-    if (r.ok) {
-      setBusy(null);
-      setDone({
-        tone: 'ok',
-        title: `${MARK_LABEL[type]} registrada`,
-        detail: [r.data.full_name, r.data.time, r.data.work_site, r.data.method === 'face' ? 'con rostro' : 'con número', r.data.repeated ? 'ya estaba registrada' : null]
-          .filter(Boolean)
-          .join(' · '),
-      });
-      reset();
-      loadRoster();
-      setTimeout(() => setDone(d => (d?.tone === 'ok' ? null : d)), 6000);
-      return;
-    }
-    if (transient(r)) await saveOffline(p, type, descriptor);
-    else setDone({ tone: 'error', title: 'No se registró', detail: r.message });
-    setBusy(null);
+    loadRoster();
+    setTimeout(() => setDone(x => (x?.tone === 'ok' ? null : x)), 6000);
   }
 
   function request(type: MarkType) {

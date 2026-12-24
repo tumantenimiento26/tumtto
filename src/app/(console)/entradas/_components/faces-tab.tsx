@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { FileSignature, ScanFace, Search, Trash2, UserRound } from 'lucide-react';
+import { FileSignature, RotateCcw, ScanFace, Search, Trash2, UserRound } from 'lucide-react';
 
 import {
   Badge,
@@ -219,15 +219,18 @@ function FaceSheet({ person, site, onClose, onChanged }: { person: Person; site:
   const [hasFace, setHasFace] = useState(person.has_face);
   const [employeeId, setEmployeeId] = useState(person.employee_id);
   const [signature, setSignature] = useState('');
-  const [terms, setTerms] = useState<string | null>(null);
+  // `null` = no cargó la versión de los términos: sin ella no se puede firmar (se avisa y se reintenta).
+  const [terms, setTerms] = useState<string | null | undefined>(undefined);
   const [reason, setReason] = useState('');
   const [consent, setConsent] = useState<Consent | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const loadTerms = useCallback(() => {
+    setTerms(undefined);
     void fetchSettings().then(s => setTerms(s?.consent_terms_version ?? null));
   }, []);
+  useEffect(loadTerms, [loadTerms]);
 
   async function register(descriptor: number[]) {
     setBusy(true);
@@ -386,7 +389,16 @@ function FaceSheet({ person, site, onClose, onChanged }: { person: Person; site:
                 <li key={t}>{t}</li>
               ))}
             </ul>
-            <p className="text-[12px] text-muted">Versión de los términos: {terms ?? '…'}</p>
+            {terms === null ? (
+              <div role="alert" className="flex flex-wrap items-center gap-2 text-[13px] text-error">
+                No pudimos cargar la versión de los términos; sin ella no se puede firmar.
+                <Button variant="secondary" size="sm" icon={RotateCcw} onClick={loadTerms}>
+                  Reintentar
+                </Button>
+              </div>
+            ) : (
+              <p className="text-[12px] text-muted">Versión de los términos: {terms ?? '…'}</p>
+            )}
             <SignaturePad onChange={setSignature} />
           </>
         )}

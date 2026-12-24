@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  acrossSites,
   classifyError,
   descriptorOf,
   enqueue,
   keepDescriptor,
+  markOnce,
   newItem,
   personOffline,
   syncQueue,
   toUploadError,
+  type NewMark,
   type QueueItem,
   type QueueStore,
   type RosterPerson,
@@ -131,6 +134,78 @@ describe('syncQueue', () => {
     });
     expect(called).toBe(false);
     expect(r.rejected[0]).toMatchObject({ client_uuid: 'old', code: 'TIME_OUT_OF_RANGE' });
+  });
+});
+
+/** Servidor de mentira con las dos reglas de la base: el mismo `client_uuid` devuelve la checada que ya tenía y el orden del día. */
+function fakeServer() {
+  const saved: { uuid: string; type: string }[] = [];
+  return {
+    saved,
+    mark(m: Pick<NewMark, 'client_uuid' | 'type'>) {
+      const same = saved.find(x => x.uuid === m.client_uuid);
+      if (same) return { type: same.type, repeated: true };
+      const last = saved.at(-1)?.type;
+      if (m.type === 'entry' ? last : !last)
+        throw { code: 'P0001', details: 'SEQUENCE', message: 'No sigue en el orden del día.', status: 400 };
+      saved.push({ uuid: m.client_uuid, type: m.type });
+      return { type: m.type, repeated: false };
+    },
+  };
+}
+
+describe('markOnce', () => {
+  const m = mark('u1', '2026-12-19T15:00:00Z');
+
+  it('si el servidor la registró y se perdió la respuesta, al subirla queda una sola y no se rechaza', async () => {
+    const server = fakeServer();
+    const s = memoryStore();
+    const r = await markOnce({
+      mark: m,
+      online: true,
+      send: async x => {
+        server.mark(x);
+        return { ok: false as const, message: 'sin respuesta', status: 0 };
+      },
+      save: x => enqueue(s, x),
+    });
+    expect(r).toEqual({ kind: 'saved' });
+    const up = await syncQueue({ store: s, site: 'S1', now: () => NOW, upload: async i => void server.mark(i) });
+    expect(up.rejected).toEqual([]);
+    expect(up.uploaded).toHaveLength(1);
+    expect(server.saved).toHaveLength(1);
+  });
+
+  it('un rechazo de la base se muestra y no se guarda; sin señal ni siquiera se intenta en línea', async () => {
+    const s = memoryStore();
+    const save = (x: NewMark) => enqueue(s, x);
+    expect(await markOnce({ mark: m, online: true, send: async () => ({ ok: false, message: 'Estás lejos', pgCode: 'P0001', status: 400 }), save })).toEqual({
+      kind: 'rejected',
+      message: 'Estás lejos',
+    });
+    expect(s.rows.size).toBe(0);
+    let sent = 0;
+    const offline = await markOnce({ mark: m, online: false, send: async () => (sent++, { ok: true as const, data: 1 }), save });
+    expect([offline.kind, sent, s.rows.size]).toEqual(['saved', 0, 1]);
+  });
+
+  it('si el equipo no puede guardarla, lo dice (no se queda trabada ni promete «guardada»)', async () => {
+    const r = await markOnce({ mark: m, online: false, send: async () => ({ ok: true, data: 1 }), save: () => Promise.reject(new Error('QuotaExceededError')) });
+    expect(r).toMatchObject({ kind: 'rejected', message: expect.stringMatching(/no se pudo guardar en este equipo/) });
+  });
+});
+
+describe('acrossSites', () => {
+  it('entrada en un lugar y salida en otro suben juntas y en el orden del día', async () => {
+    const server = fakeServer();
+    const s = memoryStore();
+    await enqueue(s, mark('sale', '2026-12-19T17:00:00Z', { type: 'exit', site: 'A' }));
+    await enqueue(s, mark('entra', '2026-12-19T15:00:00Z', { site: 'B' }));
+    await enqueue(s, mark('ajena', '2026-12-19T15:00:00Z', { site: 'C' }));
+    const r = await syncQueue({ store: acrossSites(s, ['A', 'B']), site: 'A,B', now: () => NOW, upload: async i => void server.mark(i) });
+    expect(r.uploaded.map(i => i.client_uuid)).toEqual(['entra', 'sale']);
+    expect(r.rejected).toEqual([]);
+    expect([...s.rows.keys()]).toEqual(['ajena']);
   });
 });
 

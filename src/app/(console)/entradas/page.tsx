@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Clock, Download, ExternalLink, MonitorSmartphone, PenLine } from 'lucide-react';
 
 import {
@@ -26,9 +26,11 @@ import {
   MARK_TYPES,
   ORIGIN_LABEL,
   addDays,
+  attemptFor,
   distanceText,
   mapsUrl,
   todayMx,
+  type Attempt,
   type MarkType,
 } from '@/lib/attendance';
 import { call, fetchMarks, fetchSites, type MarkRow, type WorkSite } from '@/lib/data/hr';
@@ -278,6 +280,7 @@ function ManualSheet({ open, onClose, sites, onSaved }: { open: boolean; onClose
   const [error, setError] = useState<string | null>(null);
   // Tu propia ficha: nadie se pone su checada manual (la base lo rechaza); aquí ni se ofrece.
   const [mine, setMine] = useState<string | null>(null);
+  const attempt = useRef<Attempt | null>(null);
 
   useEffect(() => {
     if (open) void call('hr_my_employee').then(r => setMine(r.ok ? r.data : null));
@@ -285,12 +288,16 @@ function ManualSheet({ open, onClose, sites, onSaved }: { open: boolean; onClose
 
   useEffect(() => {
     if (!site) return setPeople([]);
-    void call('attendance_roster', { p_site: site }).then(r => setPeople(r.ok ? r.data : []));
+    void call('attendance_roster', { p_site: site }).then(r => {
+      setPeople(r.ok ? r.data : []);
+      setError(r.ok ? null : r.message);
+    });
   }, [site]);
 
   async function save() {
     if (!site || !person) return setError('Elige el lugar y la persona.');
     setBusy(true);
+    attempt.current = attemptFor(attempt.current, site, person, type, date, time);
     const r = await call('attendance_mark_manual', {
       p_site: site,
       p_employee_id: person,
@@ -298,10 +305,11 @@ function ManualSheet({ open, onClose, sites, onSaved }: { open: boolean; onClose
       p_date: date,
       p_time: time,
       p_reason: reason,
-      p_client_uuid: crypto.randomUUID(),
+      p_client_uuid: attempt.current.id,
     });
     setBusy(false);
     if (!r.ok) return setError(r.message);
+    attempt.current = null;
     toast.success('Checada manual registrada');
     setError(null);
     setReason('');
@@ -329,7 +337,7 @@ function ManualSheet({ open, onClose, sites, onSaved }: { open: boolean; onClose
       <div className="grid gap-4">
         <p className="text-[13px] text-muted">Para quien olvidó checar o no pudo hacerlo. Hasta 31 días atrás y siempre con motivo.</p>
         <Field label="Lugar" required>
-          <Select aria-label="Lugar" value={site} onChange={setSite} placeholder="Elige el lugar" options={sites.filter(s => s.is_active).map(s => ({ value: s.id, label: s.name }))} />
+          <Select aria-label="Lugar" value={site} onChange={v => { setSite(v); setPerson(null); }} placeholder="Elige el lugar" options={sites.filter(s => s.is_active).map(s => ({ value: s.id, label: s.name }))} />
         </Field>
         <Field
           label="Persona"

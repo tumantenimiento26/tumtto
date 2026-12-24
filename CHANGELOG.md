@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.2.1] - 2026-12-23
+
+### Fixed
+- Kiosk: a check-in whose answer got lost is no longer rejected on retry; check-ins kept at another work site show and upload; the kiosk stops waiting after 15 s.
+- «Entradas y salidas»: retrying a manual check-in no longer says the person is already in; changing the work site clears the chosen person; «Falta» is offered only to those who can edit HR.
+- «Recursos humanos»: lists show every record past 1,000; saving the position no longer reverts someone else's change to working days; the hire date is required; the account with the same name is suggested; on your own request «Aprobar al guardar» is off.
+- Clear Spanish messages when terms, termination reasons or a policy range can't be loaded or are incomplete.
+
 ## [1.2.0] - 2026-12-21
 
 ### Added
